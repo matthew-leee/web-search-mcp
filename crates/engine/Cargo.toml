@@ -10,6 +10,9 @@ default = []
 # Local ONNX judge/ranker models (decision D2). Declared empty until the judge
 # task wires it up; off by default so the base build needs no model runtime.
 onnx = []
+# A mock billing client for other crates' tests (`engine::paid::testing`).
+# Enable only from [dev-dependencies]; resolver 3 keeps it out of normal builds.
+test-support = []
 
 [dependencies]
 rusqlite.workspace = true

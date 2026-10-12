@@ -685,3 +685,18 @@ fn unknown_budget_and_unknown_reservation_are_rejected() {
         ));
     }
 }
+
+#[test]
+fn budget_cap_reports_configured_caps_and_none_for_unknown_budgets() {
+    let dir = tempfile::tempdir().unwrap();
+    let ledger = Ledger::open(dir.path().join("ledger.db")).unwrap();
+    // Unconfigured: `None`, not a misleading 0 (which would read as a kill switch).
+    assert_eq!(ledger.budget_cap("operating").unwrap(), None);
+    ledger.set_budget("operating", 2_500).unwrap();
+    assert_eq!(ledger.budget_cap("operating").unwrap(), Some(2_500));
+    // A 0 cap is an explicit kill switch and is reported as such.
+    ledger.set_budget("eval", 0).unwrap();
+    assert_eq!(ledger.budget_cap("eval").unwrap(), Some(0));
+    // Reading a cap writes nothing.
+    assert!(ledger.reservations("operating").unwrap().is_empty());
+}

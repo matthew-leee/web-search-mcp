@@ -3,6 +3,46 @@
 ## Unreleased
 
 ### Added
+- Engine daemon and MCP transport (task T2, decisions D3/D4/D15), crate `mcp` (`wsm-mcp` binary + `wsm_mcp` library) on rmcp 3.5 streamable HTTP.
+  - **One owner (D3):** `wsm-mcp daemon` takes an exclusive lock on `<data_dir>/daemon.lock`. The lock is attached to the ledger itself (`Ledger::with_lifetime_guard`), so it is released only when the last holder of the ledger is gone: state, sessions, handlers, paid gates and their blocking tasks, the reconciler and its journal. This holds even if the handle is dropped or an `Arc` escaped. A dropped handle also closes its MCP sessions, so idle sessions cannot hold ownership until rmcp's idle expiry. Every MCP session shares one ledger and budget counter. Orderly shutdown runs on a signal and when the server stops on its own: it stops accepting, drains requests, closes every session, waits (bounded) until nothing outside the daemon holds the state, ledger or reconciler, runs a final maintenance pass, then releases ownership.
+  - **stdio forwarder:** `wsm-mcp stdio` holds no engine state and cannot dispatch paid work.
+    - With the daemon down or unreachable it returns `failed(internal)`; past the overall deadline (connect, queue and response together) `failed(deadline)`; after a caller cancel `failed(cancelled)`. The cancel is checked before dispatch. Once a request is dispatched, a drop guard owns the cancellation notice, so a caller cancel or the deadline always reaches the daemon as a bounded best-effort notice.
+    - These results carry no evidence. `tools/list` is bounded too.
+    - Reconnects are generation-checked, so a stale failure cannot tear down a newer connection.
+    - It never follows redirects, ignores proxy environment variables, and sends the token over plain `http` only to loopback hosts.
+  - **Access control (D4):**
+    - Binds `127.0.0.1:8787` by default. A bearer token (at least 32 characters from `A-Z a-z 0-9 - . _ ~ + / =`, so no JSON, Debug or URL escaping can hide it from redaction; from `WSM_TOKEN`) is required on every bind and compared in constant time; missing or wrong tokens get 401.
+    - A non-allowlisted `Origin` gets 403. The allowlist is empty by default; a portless entry means the default port, and `:*` must be explicit. Duplicate `Origin` headers get 403, and a non-allowlisted `Host` gets 403 (DNS-rebinding defense).
+    - The token is redacted at the log sink, so lines from dependencies (rmcp quotes upstream error bodies) cannot leak it. Upstream diagnostics in tool results are redacted and bounded. Upstream JSON-RPC errors keep their code but have their message and `data` redacted and bounded. Fatal startup errors on stderr are redacted. Config errors never echo a rejected value in any form (a sweep test feeds token-derived and case-folded values into every variable), and the token is validated before anything else. The daemon URL may not carry user info, a query, a fragment or the token, and the forwarder redacts its whole failure text. The redacting writers' `Debug` output never shows the secret.
+  - **Transport security when exposed (D15):** a non-loopback bind refuses to start unless one of these is set: TLS terminated by the daemon (`WSM_TLS_CERT`/`WSM_TLS_KEY`, rustls + ring), a named TLS-terminating proxy or tunnel (`WSM_TLS_TERMINATED_BY`), or a declaration that the bind is published only on host loopback (`WSM_PUBLISHED_LOOPBACK_ONLY`, the compose exemption).
+  - **Maintenance jobs (`engine::store::reconcile`, implementer role, reviewed):**
+    - Late or deferred provider charges (`submit`, or `submit_deferred` for `Settlement::Deferred`) are written and fsynced to `late_charges.journal` before they are acknowledged. The journal directory is fsynced at every open and after every compaction. The journal is a separate file from SQLite because deferrals happen when SQLite writes fail. A partial append is truncated away, or terminated so it cannot swallow the next record. While durability cannot be confirmed (failed append or directory sync), charges are kept in memory and reported as `QueuedNotDurable`. Process-crash recovery is tested; power-loss durability relies on these fsyncs and is not tested by simulated power cuts.
+    - After a crash they are replayed (deduplicated, first entry wins; torn tails are handled) and retried. Successful passes compact the journal by atomic rename.
+    - Capacity and duplicate checks include in-flight entries, and passes are serialized. Permanent failures are dropped and logged as errors.
+    - Expiry ages stale reservations out at their estimate. The daemon runs a pass at startup, every `WSM_MAINTENANCE_INTERVAL_SECS`, and at shutdown.
+  - `engine_status` MCP tool (read-only): budget caps, committed spend, remaining, unsettled reservations, pending late charges, last maintenance pass. It is the operational view until the search tools land. `Ledger::budget_cap` was added for it.
+  - `engine::paid::testing::MockProvider` (feature `test-support`, enabled only from dev-dependencies; resolver 3 keeps it out of normal builds, checked with `cargo tree`): drives the real paid gate from the transport tests.
+  - `/healthz` (unauthenticated, returns only `ok`) and `wsm-mcp healthcheck` (probes the configured address; loopback only for wildcard binds).
+  - Deployment: `Dockerfile` (multi-stage, distroless `cc` runtime, non-root), `compose.yaml` (published on `127.0.0.1:8787` only, read-only root filesystem, all capabilities dropped, `no-new-privileges`, token required from the shell or `.env`), `deploy/engine.env`.
+  - **Tests (all offline):**
+    - Access control: wrong Origin 403 on POST, GET and DELETE; portless origin means the default port only; duplicate Origin 403; missing or wrong token 401 on POST, GET and DELETE; rebinding Host 403.
+    - Refusals: a non-loopback bind without a token, or with a token but no TLS or proxy, refuses to start; bad TLS material refuses to start. Native TLS works end to end with a self-signed certificate. The shipped compose config validates and starts.
+    - D3 topology: 20 concurrent paid calls from two separate HTTP sessions through the real gate against a cap of 10. Exactly 10 win; the losers never reach the provider; there is one ledger row per dispatch.
+    - Ownership: a second daemon is refused while a dropped handle's state, or an escaped ledger handle, is still alive. A dropped handle with an open idle session releases ownership within seconds. Shutdown waits for an in-flight handler and for detached ledger work, and releases every reference.
+    - Caps: an unset cap keeps the stored cap; 0 is the kill switch.
+    - Maintenance: startup expiry and late-charge settlement; replay of a journal written before a crash, with an above-bound actual recorded as-is; the periodic job.
+    - Forwarder: relay; daemon down gives `failed(internal)`; reconnect after a restart, including a concurrent burst; wrong token; a reflecting upstream leaks nothing to results or logs; redirects are not followed; a stalled daemon is bounded by the deadline; upstream protocol errors keep their code but never carry the token; a caller cancel after dispatch reaches the daemon handler.
+    - Logs: tokens never appear, including dependency-target lines.
+    - Journal faults: a partial append, a partial append whose truncation fails, a failed directory sync at open or after compaction.
+    - Totals: 147 tests across the workspace (5 consecutive clean full runs).
+  - Verified by hand on this PC (ARM64): `docker build`, then `docker compose up`. The container turns healthy and is published only on `127.0.0.1`; live requests return 200, 401 and 403 as expected; no token appears in the logs. The native binary passes the daemon, healthcheck, stdio and SIGTERM checks. The full suite passed 5 consecutive runs.
+  - **Known gaps:**
+    - Forwarded sessions do not relay `tools/list_changed`.
+    - TLS certificates load at startup only.
+    - There is no request-concurrency limit at the HTTP layer yet; the controller's limits come with M1 step 5 and M3.
+    - `Reconciler::submit` does blocking file I/O, so async callers must use `spawn_blocking`.
+    - The D19 user-decision request is still not built (TODOS.md).
+    - The multi-arch buildx run and CI (T11) are not done.
 - `engine::paid` (task T1 part B, D6/D13): the type-enforced paid-call gate.
   - Doctests prove that (1) `PaidProvider` and `BudgetLedger` cannot be implemented outside the crate (both are sealed traits) and (2) `Attempt` cannot be constructed outside the crate; every provider request carries a ledger-issued `Reservation`.
   - `PaidGate::call` commits the reservation to SQLite before dispatch (blocking ledger work runs on `spawn_blocking`); at the cap it returns `SkippedBudget` and on any other ledger failure `LedgerUnavailable` — both with zero provider requests. The gate defensively verifies the issued ticket matches the request (provider and bound) and fails closed on a mismatch without dispatching. No automatic retries: each retry is a new `call`, i.e. a new reservation.

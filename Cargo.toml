@@ -15,3 +15,27 @@ thiserror = "2"
 time = "0.3"
 tokio = { version = "1", features = ["rt", "time", "sync"] }
 uuid = { version = "1", features = ["v4"] }
+
+# Transport (task T2, decisions D3/D4/D15). TLS uses rustls with the `ring`
+# provider everywhere (`*-no-provider` features + an explicit `ring` install at
+# startup): aws-lc-rs would need cmake/nasm in every build image, ring needs
+# only a C compiler.
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+axum-server = { version = "0.8", features = ["tls-rustls-no-provider"] }
+rcgen = "0.14"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rmcp = { version = "3.5.1", default-features = false, features = [
+    "server",
+    "client",
+    "transport-io",
+    "transport-streamable-http-server",
+    "transport-streamable-http-client-reqwest",
+    "reqwest-tls-no-provider",
+] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+subtle = "2.6"
+tokio-util = "0.7"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "std", "ansi"] }

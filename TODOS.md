@@ -26,9 +26,11 @@
 
 **Why:** The user decided (D19, 2026-10-12) that a provider exceeding its code-set bound is disclosed and decided by the user. The gate already discloses it; nothing yet delivers the request.
 
-**Context:** Gate side done in T1 part B (`engine::paid`). The request surface belongs with the daemon/controller (T2, M3). Open detail: how the request reaches the user (MCP response metadata, a status tool, or a log).
+**Context:** Gate side done in T1 part B (`engine::paid`). The daemon now exists (T2) and exposes the read-only `engine_status` tool, which is one possible surface. Open user decision: how the request reaches the user (MCP response metadata, the status tool, or a log).
 
 **Priority:** P2
-**Depends on:** T2 daemon; the first real paid client.
+**Depends on:** the user's channel decision; the first real paid client and the controller (M1 step 5 / M3).
 
 ## Completed
+
+- **Durable late-charge queue** (found while building T2, done in T2, 2026-10-12): `engine::store::reconcile` journals every admitted late charge to `late_charges.journal` (fsync before acknowledgement, outside SQLite), replays it after a crash and compacts it atomically.

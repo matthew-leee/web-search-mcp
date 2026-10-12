@@ -260,9 +260,39 @@ pub struct Ledger {
     // `BEGIN IMMEDIATE` inside each operation is what makes the cap a hard limit
     // under concurrency; the mutex just serializes callers on this connection.
     conn: Mutex<Connection>,
+    // Dropped only together with the ledger; see `with_lifetime_guard`.
+    _lifetime_guard: Option<LifetimeGuard>,
+}
+
+/// A value kept alive exactly as long as a [`Ledger`]; see
+/// [`Ledger::with_lifetime_guard`].
+pub struct LifetimeGuard {
+    // Never read: it exists only to be dropped with the ledger.
+    _held: Box<dyn std::any::Any + Send + Sync>,
+}
+
+impl std::fmt::Debug for LifetimeGuard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("LifetimeGuard(..)")
+    }
 }
 
 impl Ledger {
+    /// Attach `guard` so it is dropped only when this ledger is dropped.
+    ///
+    /// The engine daemon attaches its exclusive data-directory lock here
+    /// (decision D3). Every component that can touch the books (the paid
+    /// gate, its blocking tasks, the reconciler and its journal) holds an
+    /// `Arc<Ledger>`, so tying the lock to the ledger itself means ownership
+    /// cannot be released while any of them is still alive, however the
+    /// `Arc` escaped.
+    pub fn with_lifetime_guard(mut self, guard: impl std::any::Any + Send + Sync) -> Self {
+        self._lifetime_guard = Some(LifetimeGuard {
+            _held: Box::new(guard),
+        });
+        self
+    }
+
     /// Open (or create) the ledger database at `path` and migrate its schema.
     ///
     /// The path must be a durable database file. Empty paths and in-memory
@@ -312,6 +342,7 @@ impl Ledger {
         Self::migrate(&mut conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
+            _lifetime_guard: None,
         })
     }
 
@@ -363,6 +394,23 @@ impl Ledger {
             params![name, monthly_cap_micros],
         )?;
         Ok(())
+    }
+
+    /// The configured monthly cap of `budget` in micro-USD, or `None` when the
+    /// budget has never been configured (every reservation against it then
+    /// fails closed with [`LedgerError::UnknownBudget`]).
+    ///
+    /// Read-only: this is the status/observability view, not a reservation.
+    pub fn budget_cap(&self, budget: &str) -> Result<Option<Micros>, LedgerError> {
+        let conn = self.lock();
+        let cap = conn
+            .query_row(
+                "SELECT monthly_cap_micros FROM budgets WHERE name = ?1",
+                params![budget],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(cap)
     }
 
     /// Reserve the maximum expected cost of one physical attempt against

@@ -643,5 +643,8 @@ fn over_bound(reported: ChargeReport, max_cost_micros: Micros) -> Option<Micros>
     }
 }
 
+#[cfg(feature = "test-support")]
+pub mod testing;
+
 #[cfg(test)]
 mod tests;

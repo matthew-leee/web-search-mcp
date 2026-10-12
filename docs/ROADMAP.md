@@ -7,7 +7,7 @@ This page links three layers together:
 - the **M1 build steps**, from the design doc's "Next Steps";
 - **tasks** T1 to T11, from the engineering review ("Implementation Tasks" in [designs/rust-evidence-engine.md](designs/rust-evidence-engine.md)).
 
-Status values: done, in progress, not started. Last updated: 2026-10-12.
+Status values: done, in progress, not started. Last updated: 2026-10-12 (T2 done).
 
 ## Overview
 
@@ -36,7 +36,7 @@ Build steps (design doc "Next Steps") and the tasks attached to each:
 | 3 | Workspace skeleton: crates `engine`, `mcp`, `eval` | none | done (b6cdd83) |
 | 3a | Budget ledger and paid-call gate | **T1**: part A ledger done (b6cdd83); part B paid gate done | done |
 | 4 | SearXNG compose (arm64), retriever plus fixtures, then GitHub and Stack Exchange connectors | **T9** quotas and optional keys | not started |
-| 5 | Fetch/extract with safe URL handling, evidence packager v1, MCP quick tool | **T3** URL policy and key scoping; **T4** status rules; **T2** daemon, HTTP access control, TLS check | not started |
+| 5 | Fetch/extract with safe URL handling, evidence packager v1, MCP quick tool | **T3** URL policy and key scoping; **T4** status rules; **T2** daemon, HTTP access control, TLS check (done) | in progress: T2 done; T3, T4, packager, quick tool not started |
 | 6 | Source access policy written in Sources.md and enforced; M1 validation matrix green (offline) | proofs from T2, T3, T4, T9 | not started |
 | 7 | Exploratory capped baseline against Parallel/Exa (no parity claim); grade; record in Experiments.md | eval parts of **T5** (dev set, stats, blinding, grader gate) and **T10** (per-system cost views) | not started |
 

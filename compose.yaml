@@ -1,0 +1,41 @@
+# Local deployment of the engine daemon (decision D3: one long-lived daemon
+# owns the ledger, budget and cache). Pi connects to http://127.0.0.1:8787/mcp
+# with the same WSM_TOKEN. SearXNG joins this file with the retrieval work (T9).
+#
+#   WSM_TOKEN must be set (32+ random characters), e.g. in a git-ignored .env:
+#     WSM_TOKEN=<output of: openssl rand -hex 32>
+#   docker compose up -d --build
+name: web-search-mcp
+
+services:
+  engine:
+    build: .
+    image: web-search-mcp/engine:local
+    command: ["daemon"]
+    env_file: deploy/engine.env
+    environment:
+      WSM_TOKEN: ${WSM_TOKEN:?set WSM_TOKEN (32+ random characters) in .env or the shell}
+    ports:
+      # Host loopback only: this is what deploy/engine.env's
+      # WSM_PUBLISHED_LOOPBACK_ONLY=true asserts (D15). Never publish on 0.0.0.0.
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - engine-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    stop_grace_period: 20s
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/wsm-mcp", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  engine-data:

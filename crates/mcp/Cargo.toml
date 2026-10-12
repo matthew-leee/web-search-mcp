@@ -3,11 +3,36 @@ name = "mcp"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
-rust-version.workspace = true
+# 1.89: `std::fs::File::try_lock`, used for the single-daemon data-dir lock (D3).
+rust-version = "1.89"
 
-[dependencies]
-engine.workspace = true
+[lib]
+name = "wsm_mcp"
+path = "src/lib.rs"
 
 [[bin]]
 name = "wsm-mcp"
 path = "src/main.rs"
+
+[dependencies]
+engine.workspace = true
+axum.workspace = true
+axum-server.workspace = true
+reqwest.workspace = true
+rmcp.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+subtle.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal", "io-std"] }
+tokio-util.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+# The paid gate mock (`engine::paid::testing`) for transport tests only.
+engine = { workspace = true, features = ["test-support"] }
+rcgen.workspace = true
+tempfile.workspace = true
